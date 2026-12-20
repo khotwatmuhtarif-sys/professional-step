@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.143">
+<meta name="app-version" content="2.3.144">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16089,6 +16089,24 @@ console.log('✅ v2.3.110 client sites home');
     try{saveVisitReport=window.saveVisitReport}catch(e){}
   }
   console.log('✅ v2.3.143 emergency visits free');
+})();
+</script>
+<script>
+/* v2.3.144: فنيو فرع جدة يرون عملاء مكة المكرمة أيضاً (فرع جدة يخدم مكة) */
+(function(){
+  const norm=x=>String(x||'').trim().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/^ال/,'').replace(/\s+/g,' ');
+  const base=window.__techCityAllows;
+  window.__techCityAllows=function(c){
+    try{
+      if(typeof base==='function'&&base(c))return true;
+      if((window.currentRole||'')!=='employee')return true;
+      const mine=norm(window.currentUser&&window.currentUser.city);
+      const cc=norm(c&&(c.city||c.location));
+      if(mine.includes('جده')&&cc.includes('مكه'))return true;
+      return false;
+    }catch(e){return true}
+  };
+  console.log('✅ v2.3.144 Jeddah technicians see Makkah clients');
 })();
 </script>
 </body>
