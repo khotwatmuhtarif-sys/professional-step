@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.142">
+<meta name="app-version" content="2.3.143">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16042,6 +16042,53 @@ console.log('✅ v2.3.110 client sites home');
     try{openServiceRequestDetail_v2355=window.openServiceRequestDetail_v2355}catch(e){}
   }
   console.log('✅ v2.3.140 request attachments');
+})();
+</script>
+<script>
+/* v2.3.143: زيارات الطوارئ مجانية — لا تُحتسب من رصيد زيارات العقد ولا تستهلك زيارة من الجدول */
+(function(){
+  const isEm=r=>/طوارئ|طارئ|emergency/i.test(String((r&&(r.type||r.reportType||r.serviceType))||''));
+  window.isEmergencyReport=isEm;
+  const baseCR=window.contractReports;
+  if(typeof baseCR==='function'){
+    window.contractReports=function(c,reports){return (baseCR.call(this,c,reports)||[]).filter(r=>!isEm(r))};
+  }
+  const doneSt=s=>['منفذة','مكتمل','تم التنفيذ','Completed','Done'].includes(String(s||''));
+  const baseSave=window.saveVisitReport;
+  if(typeof baseSave==='function'){
+    window.saveVisitReport=async function(){
+      const typeNow=document.getElementById('serviceType')?.value||'';
+      const em=isEm({type:typeNow});
+      const first=(window.db&&db.reports||[])[0];
+      const oldShift=window.__shiftFollowingVisits;
+      if(em&&typeof oldShift==='function')window.__shiftFollowingVisits=function(){return 0};
+      let res;
+      try{res=await baseSave.apply(this,arguments)}finally{if(em)window.__shiftFollowingVisits=oldShift}
+      if(!em)return res;
+      try{
+        const nr=(db.reports||[])[0];
+        if(!nr||nr===first||!isEm(nr))return res;
+        const c=(db.clients||[]).find(x=>String(x.id)===String(nr.clientId));
+        if(c&&Array.isArray(c.visitSchedule)){
+          c.visitSchedule.forEach(v=>{
+            if(String(v.reportId)===String(nr.id)){
+              v.status='مجدولة';delete v.reportId;delete v.reportType;delete v.doneAt;delete v.doneDate;delete v.executionDate;
+            }
+          });
+          c.used=c.visitSchedule.filter(v=>doneSt(v.status)).length;
+        }
+        nr.visitNumber='';nr.localVisitNumber='';nr.visitIndex='';nr.isEmergency=true;
+        nr.reportTitle='تقرير زيارة طوارئ (مجانية — خارج رصيد العقد)';
+        if(typeof saveDB==='function')saveDB();
+        if(window.firebase&&firebase.database&&nr.id)await firebase.database().ref('reports/'+nr.id).update({visitNumber:'',localVisitNumber:'',visitIndex:'',isEmergency:true,reportTitle:nr.reportTitle});
+        if(c&&window.saveClientToFirebase)await window.saveClientToFirebase(JSON.parse(JSON.stringify(c)));
+        if(typeof showToast==='function')showToast('🚨 سُجّلت زيارة طوارئ مجانية — لم تُخصم من رصيد الزيارات');
+      }catch(e){console.warn('emergency report',e)}
+      return res;
+    };
+    try{saveVisitReport=window.saveVisitReport}catch(e){}
+  }
+  console.log('✅ v2.3.143 emergency visits free');
 })();
 </script>
 </body>
