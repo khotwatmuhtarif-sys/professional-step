@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.144">
+<meta name="app-version" content="2.3.145">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16107,6 +16107,39 @@ console.log('✅ v2.3.110 client sites home');
     }catch(e){return true}
   };
   console.log('✅ v2.3.144 Jeddah technicians see Makkah clients');
+})();
+</script>
+<script>
+/* v2.3.145: عداد الزيارات المستخدمة = الزيارات المنفذة في الجدول فقط (بدون الطوارئ) + اقتراح رقم الزيارة الصحيح */
+(function(){
+  const doneSt=v=>['منفذة','مكتمل','تم التنفيذ','Completed','Done'].includes(String(v&&v.status||''));
+  const doneCount=c=>Array.isArray(c&&c.visitSchedule)&&c.visitSchedule.length?c.visitSchedule.filter(doneSt).length:null;
+  const findC=id=>((window.db&&db.clients)||[]).find(x=>String(x.id)===String(id));
+  const baseUpd=window.updateReportVisitDates;
+  if(typeof baseUpd==='function'){
+    window.updateReportVisitDates=function(){
+      try{const c=findC(document.getElementById('reportClientSelect')?.value);const n=doneCount(c);if(c&&n!==null)c.used=n}catch(e){}
+      return baseUpd.apply(this,arguments);
+    };
+    try{updateReportVisitDates=window.updateReportVisitDates}catch(e){}
+  }
+  const baseSave=window.saveVisitReport;
+  if(typeof baseSave==='function'){
+    window.saveVisitReport=async function(){
+      const cid=document.getElementById('reportClientSelect')?.value;
+      const res=await baseSave.apply(this,arguments);
+      try{
+        const c=findC(cid);const n=doneCount(c);
+        if(c&&n!==null&&Number(c.used)!==n){
+          c.used=n;if(typeof saveDB==='function')saveDB();
+          if(window.firebase&&firebase.database)await firebase.database().ref('clients/'+c.id+'/used').set(n);
+        }
+      }catch(e){console.warn('used recount',e)}
+      return res;
+    };
+    try{saveVisitReport=window.saveVisitReport}catch(e){}
+  }
+  console.log('✅ v2.3.145 accurate used-visits counter');
 })();
 </script>
 </body>
