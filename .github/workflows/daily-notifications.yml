@@ -2,8 +2,8 @@ name: Daily WhatsApp Notifications
 
 on:
   schedule:
-    # 05:00 UTC = 08:00 Saudi Arabia (UTC+3)
-    - cron: '0 5 * * *'
+    # 06:00 UTC = 09:00 Saudi Arabia (UTC+3)
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 jobs:
