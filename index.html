@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.148">
+<meta name="app-version" content="2.3.149">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16232,6 +16232,147 @@ console.log('✅ v2.3.110 client sites home');
   window.loginLegacyTechnician_v2367=async function(){return null};
   window.trySilentLegacyMigration_v2370=async function(){return {ok:false,skipped:'disabled_v2148'}};
   console.log('✅ v2.3.148 legacy technician login disabled');
+})();
+</script>
+<script id="v23149-drive-files">
+/* v2.3.149: الصور والعقود والإيصالات تنحفظ في Google Drive الشركة عبر بوابة Apps Script،
+   وفايربيس يحفظ بس مرجع قصير «gdrive:<id>». العرض يجيب الملف من البوابة عند الحاجة. */
+(function(){
+  const GW='https://script.google.com/macros/s/AKfycbzo_DdguGFvibPIDLReK0inb9SVrKban-KsKHFF7bwsHPJgclxWVaM1g_X6yelznBBDgg/exec';
+  const PFX='gdrive:', MIN_LEN=6000;
+  window.__driveGateway=GW;
+  const isMarker=s=>typeof s==='string'&&s.startsWith(PFX);
+  const idOf=s=>String(s).slice(PFX.length).split(/[#?]/)[0];
+  async function token(){const u=firebase.auth().currentUser;if(!u)throw new Error('no_user');return u.getIdToken();}
+  async function call(body,timeout){
+    const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),timeout||90000);
+    try{const r=await fetch(GW,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({idToken:await token()},body)),signal:ctl.signal});
+      const j=await r.json();if(!j.ok)throw new Error(j.error||'gateway');return j;}finally{clearTimeout(t)}
+  }
+  // ---------- القراءة ----------
+  const mem=new Map();let active=0;const q=[];
+  const slot=()=>new Promise(r=>{if(active<4){active++;r()}else q.push(r)});
+  const release=()=>{const n=q.shift();if(n)n();else active--};
+  async function fetchFile(id){
+    let cache=null;try{cache=await caches.open('kh-drive-v1')}catch(e){}
+    const key='https://kh-drive.local/'+id;
+    if(cache){try{const hit=await cache.match(key);if(hit){const b=await hit.blob();return b}}catch(e){}}
+    await slot();
+    try{
+      const j=await call({action:'get',id},120000);
+      const bin=atob(j.data);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+      const b=new Blob([arr],{type:j.mime||'application/octet-stream'});
+      if(cache){try{await cache.put(key,new Response(b,{headers:{'Content-Type':b.type}}))}catch(e){}}
+      return b;
+    }finally{release()}
+  }
+  window.driveFileBlob=function(m){const id=idOf(m);if(!mem.has(id))mem.set(id,fetchFile(id).catch(e=>{mem.delete(id);throw e}));return mem.get(id)};
+  window.driveFileUrl=async m=>URL.createObjectURL(await window.driveFileBlob(m));
+  const urlMemo=new Map();
+  async function blobUrl(m){const id=idOf(m);if(!urlMemo.has(id))urlMemo.set(id,window.driveFileBlob(m).then(b=>URL.createObjectURL(b)).catch(e=>{urlMemo.delete(id);throw e}));return urlMemo.get(id)}
+  window.driveDataUrl=async m=>{const b=await window.driveFileBlob(m);return await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)})};
+  const ATTRS=[['img','src'],['iframe','src'],['embed','src'],['source','src'],['object','data'],['a','href']];
+  async function resolveEl(el,attr){
+    const v=el.getAttribute(attr);if(!isMarker(v)||el.dataset.gdPending)return;
+    el.dataset.gdPending='1';el.dataset.gdrive=v;
+    if(el.tagName==='IMG'&&!el.getAttribute('alt'))el.setAttribute('alt','⏳');
+    try{const u=await blobUrl(v);el.setAttribute(attr,u);if(el.tagName==='IMG'&&el.getAttribute('alt')==='⏳')el.removeAttribute('alt')}
+    catch(e){console.warn('drive file',e);if(el.tagName==='IMG')el.setAttribute('alt','⚠️ تعذر تحميل الصورة')}
+    finally{delete el.dataset.gdPending}
+  }
+  function scan(root){
+    if(!root||!root.querySelectorAll)return [];
+    const ps=[];
+    for(const [tag,attr] of ATTRS){
+      if(root.matches&&root.matches(tag+'['+attr+'^="'+PFX+'"]'))ps.push(resolveEl(root,attr));
+      root.querySelectorAll(tag+'['+attr+'^="'+PFX+'"]').forEach(el=>ps.push(resolveEl(el,attr)));
+    }
+    return ps;
+  }
+  window.resolveDriveIn=async function(root){
+    await Promise.all(scan(root||document));
+    const imgs=[...(root||document).querySelectorAll('img')].filter(i=>!i.complete);
+    await Promise.all(imgs.map(i=>new Promise(r=>{i.addEventListener('load',r,{once:true});i.addEventListener('error',r,{once:true});setTimeout(r,8000)})));
+  };
+  new MutationObserver(ms=>{for(const m of ms){
+    if(m.type==='attributes'){scan(m.target)}else m.addedNodes.forEach(n=>{if(n.nodeType===1)scan(n)})}
+  }).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href','data']});
+  scan(document);
+  // html2canvas: نتأكد إن صور الدرايف محمّلة قبل التصوير (تقارير PDF)
+  function wrapH2C(fn){if(!fn||fn.__gd)return fn;const w=async function(el,opts){try{await window.resolveDriveIn(el)}catch(e){}return fn.apply(this,arguments)};w.__gd=true;return w}
+  let _h2c=wrapH2C(window.html2canvas);
+  try{Object.defineProperty(window,'html2canvas',{configurable:true,get(){return _h2c},set(v){_h2c=wrapH2C(v)}})}catch(e){}
+  // فتح المرفقات
+  const baseOpen=window.openAttachment;
+  window.openAttachment=function(dataUrl,filename){
+    if(!isMarker(dataUrl))return baseOpen.apply(this,arguments);
+    const w=window.open('','_blank');
+    if(!w)return showToast('اسمح بفتح النوافذ المنبثقة لعرض المرفق');
+    try{w.document.write('<title>'+(filename||'مرفق')+'</title><p style="font-family:sans-serif;text-align:center;margin-top:40vh">⏳ جاري تحميل الملف...</p>')}catch(e){}
+    blobUrl(dataUrl).then(u=>{w.location.href=u}).catch(()=>{try{w.close()}catch(e){};showToast('تعذر فتح المرفق')});
+  };
+  try{openAttachment=window.openAttachment}catch(e){}
+  // ---------- الكتابة ----------
+  const role=()=>(window.currentUser&&window.currentUser.role)||window.currentRole||'';
+  function kindFor(path){
+    if(/^reports\//.test(path))return 'تقارير الزيارات';
+    if(/payments|receipt|invoice/i.test(path))return 'إيصالات';
+    if(/contract/i.test(path))return 'عقود';
+    if(/baitMaps/.test(path))return 'خرائط الطعوم';
+    return 'مرفقات';
+  }
+  function clientIdFor(path,val){
+    let m=path.match(/^clients\/([^\/]+)/);if(m)return m[1];
+    m=path.match(/^reports\/([^\/]+)/);
+    if(val&&typeof val==='object'&&val.clientId!=null)return String(val.clientId);
+    if(m){const r=(window.db&&window.db.reports||[]).find(x=>String(x.id)===String(m[1]));if(r&&r.clientId!=null)return String(r.clientId)}
+    return null;
+  }
+  async function convert(path,val){
+    if(!/^(reports|clients)\//.test(path))return val;
+    const cid=clientIdFor(path,val);if(!cid)return val;
+    const isClient=role()==='client';
+    const cl=(window.db&&window.db.clients||[]).find(c=>String(c.id)===String(cid));
+    const jobs=[];
+    const walk=(o,p)=>{
+      if(typeof o==='string')return o;
+      if(!o||typeof o!=='object')return o;
+      const out=Array.isArray(o)?[]:{};
+      for(const k of Object.keys(o)){
+        const v=o[k],sub=p+'/'+k;
+        if(typeof v==='string'&&v.startsWith('data:')&&v.length>MIN_LEN){
+          const kind=kindFor(sub);
+          if(isClient&&kind!=='إيصالات'){out[k]=v;continue}
+          out[k]=v;
+          const mime=(v.match(/^data:([^;,]+)/)||[])[1]||'application/octet-stream';
+          const ext=mime.includes('pdf')?'pdf':mime.includes('png')?'png':'jpg';
+          const name=(o.name&&typeof o.name==='string'&&/\.\w{2,4}$/.test(o.name)?o.name:(kind+'-'+Date.now()+'-'+jobs.length+'.'+ext));
+          jobs.push(async()=>{try{const j=await call({action:'upload',clientId:cid,clientName:cl&&cl.name||'',kind,name,mime,data:v});out[k]=PFX+j.id}catch(e){console.warn('رفع الدرايف فشل، يبقى محفوظ داخل قاعدة البيانات',e)}});
+        }else out[k]=walk(v,sub);
+      }
+      return out;
+    };
+    const res=(typeof val==='string')?val:walk(val,path);
+    if(typeof val==='string'&&val.startsWith('data:')&&val.length>MIN_LEN)return (await convert(path.replace(/\/[^\/]+$/,''),{[path.split('/').pop()]:val}))[path.split('/').pop()];
+    if(!jobs.length)return val;
+    try{window.showToast&&showToast('⏳ جاري حفظ الملفات في درايف الشركة ('+jobs.length+')...')}catch(e){}
+    let i=0;await Promise.all(Array.from({length:3},async()=>{while(i<jobs.length){const f=jobs[i++];await f()}}));
+    return res;
+  }
+  window.__driveConvert=convert;
+  const R=firebase.database.Reference.prototype;
+  const pathOf=ref=>{try{return decodeURIComponent(new URL(ref.toString()).pathname.replace(/^\//,''))}catch(e){return ''}};
+  const oSet=R.set,oUpd=R.update;
+  R.set=function(val,cb){const ref=this,p=pathOf(ref);if(!/^(reports|clients)\//.test(p)||val==null||typeof val!=='object'&&typeof val!=='string')return oSet.apply(ref,arguments);
+    return convert(p,val).catch(()=>val).then(v=>oSet.call(ref,v,cb))};
+  R.update=function(val,cb){const ref=this,p=pathOf(ref);if(!val||typeof val!=='object')return oUpd.apply(ref,arguments);
+    const keys=Object.keys(val);
+    if(!/^(reports|clients)\//.test(p)&&!keys.some(k=>/^\/?(reports|clients)\//.test(p?p+'/'+k:k)))return oUpd.apply(ref,arguments);
+    return (async()=>{
+      if(/^(reports|clients)\//.test(p))return convert(p,val).catch(()=>val);
+      const out={};for(const k of keys){const full=(p?p+'/':'')+k.replace(/^\//,'');out[k]=(/^(reports|clients)\//.test(full)&&val[k]&&(typeof val[k]==='object'||typeof val[k]==='string'))?await convert(full,val[k]).catch(()=>val[k]):val[k]}return out;
+    })().then(v=>oUpd.call(ref,v,cb))};
+  console.log('✅ v2.3.149 Google Drive files');
 })();
 </script>
 </body>
