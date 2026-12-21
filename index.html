@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.147">
+<meta name="app-version" content="2.3.148">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -12440,13 +12440,7 @@ console.log('✅ v2.3.82 security hardening loaded');
 <script id="v2367-legacy-tech-compat">
 (function(){
 'use strict';
-window.__legacyTechAccounts_v2367 = [
-  {username:"fahad", name:"فهد", role:'employee', passwordHash:'926e8eb91debb4fa4910ee047149812a3fbbbcadc29b4480ba8fbf580a385206'},
-  {username:"neon", name:"نيون", role:'employee', passwordHash:'926e8eb91debb4fa4910ee047149812a3fbbbcadc29b4480ba8fbf580a385206'},
-  {username:"abbas", name:"عباس", role:'employee', passwordHash:'926e8eb91debb4fa4910ee047149812a3fbbbcadc29b4480ba8fbf580a385206'},
-  {username:"raqib", name:"رقيب", role:'employee', passwordHash:'926e8eb91debb4fa4910ee047149812a3fbbbcadc29b4480ba8fbf580a385206'},
-  {username:"thani", name:"ثاني", role:'employee', passwordHash:'926e8eb91debb4fa4910ee047149812a3fbbbcadc29b4480ba8fbf580a385206'},
-];
+window.__legacyTechAccounts_v2367 = []; /* v2.3.148: أُزيلت الحسابات القديمة */
 window.hashLegacyPassword_v2367 = async function(value){
   const data = new TextEncoder().encode(String(value || ''));
   const hash = await crypto.subtle.digest('SHA-256', data);
@@ -16228,6 +16222,16 @@ console.log('✅ v2.3.110 client sites home');
     try{openClientDetails=window.openClientDetails}catch(e){}
   }
   console.log('✅ v2.3.147 client password reset');
+})();
+</script>
+<script>
+/* v2.3.148: أمان — إلغاء دخول الفنيين القديم (قائمة أسماء وبصمة كلمة مرور مشتركة كانت مكشوفة في كود الصفحة)
+   وإيقاف «الترحيل الصامت» اللي ينشئ حسابات من محاولات دخول. الفنيون يدخلون بحساباتهم في Firebase Auth فقط. */
+(function(){
+  window.__legacyTechAccounts_v2367=[];
+  window.loginLegacyTechnician_v2367=async function(){return null};
+  window.trySilentLegacyMigration_v2370=async function(){return {ok:false,skipped:'disabled_v2148'}};
+  console.log('✅ v2.3.148 legacy technician login disabled');
 })();
 </script>
 </body>
