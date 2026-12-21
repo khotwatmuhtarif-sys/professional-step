@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.145">
+<meta name="app-version" content="2.3.146">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16140,6 +16140,45 @@ console.log('✅ v2.3.110 client sites home');
     try{saveVisitReport=window.saveVisitReport}catch(e){}
   }
   console.log('✅ v2.3.145 accurate used-visits counter');
+})();
+</script>
+<script>
+/* v2.3.146: أمان — لا تُحفظ كلمات مرور العملاء نصاً في قاعدة البيانات.
+   عند حفظ عميل فيه كلمة مرور: يُنشأ/يُربط له حساب دخول آمن (Firebase Auth) بنفس اسم المستخدم وكلمة المرور، ثم تُحذف الكلمة من سجل العميل. */
+(function(){
+  const baseSave=window.saveClientToFirebase;
+  if(typeof baseSave!=='function')return;
+  async function ensureSecureLogin(c){
+    const pw=String(c.password||'');
+    if(!pw||!c.username)return;
+    if((window.currentRole||'')!=='admin'&&window.actualSystemRole!=='admin')return;
+    if(c.authLoginEmail&&c.authMigrated)return;
+    if(pw.length<6){if(typeof showToast==='function')showToast('⚠️ كلمة مرور العميل أقل من 6 خانات — لم يُنشأ حساب الدخول');return;}
+    const email=await window.clientSyntheticEmail_v2368(c.username);
+    const prof=await window.createOrRecoverMigratedClient_v2369({name:c.name||c.username,email,password:pw,role:'client',clientId:c.id,city:c.city||'',phone:c.phone||''});
+    await firebase.database().ref('users/'+prof.uid).update({clientKey:String(c.id),username:c.username});
+    Object.assign(c,{authMigrated:true,authUid:prof.uid,authLoginEmail:email,authMigratedAt:new Date().toISOString()});
+  }
+  window.saveClientToFirebase=async function(client){
+    try{
+      if(client&&client.password){
+        try{await ensureSecureLogin(client)}catch(e){console.warn('secure login',e);if(typeof showToast==='function')showToast('⚠️ تعذر إنشاء حساب الدخول الآمن: '+(e.message||e));return false}
+        const shown=String(client.password);
+        delete client.password;
+        try{const lc=(db.clients||[]).find(x=>String(x.id)===String(client.id));if(lc)delete lc.password;}catch(e){}
+        window.__lastClientPasswordShown={id:client.id,username:client.username,password:shown};
+      }
+    }catch(e){console.warn(e)}
+    return baseSave.apply(this,arguments);
+  };
+  try{saveClientToFirebase=window.saveClientToFirebase}catch(e){}
+  const baseBox=window.showClientCredentialsBox;
+  window.showClientCredentialsBox=function(name){
+    const s=window.__lastClientPasswordShown;
+    if(s&&typeof baseBox==='function')return baseBox(name,'اسم المستخدم: '+s.username,s.password);
+    if(typeof showToast==='function')showToast('✅ تم إنشاء حساب العميل — يدخل باسم المستخدم وكلمة المرور اللي أدخلتها');
+  };
+  console.log('✅ v2.3.146 no plaintext client passwords');
 })();
 </script>
 </body>
