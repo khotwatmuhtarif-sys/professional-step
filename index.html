@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.146">
+<meta name="app-version" content="2.3.147">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -1769,7 +1769,15 @@ async function doLogin() {
     try {
       const migratedEmail = await window.clientSyntheticEmail_v2368?.(username);
       if (migratedEmail) {
-        const migratedProfile = await window.loginUserWithFirebaseAuth(migratedEmail, password);
+        /* v2.3.147: بعد «تعيين كلمة مرور جديدة» يصير للعميل حساب دخول بنسخة جديدة؛ نجرب الأساسي ثم النسخ */
+        let migratedProfile = null, lastLoginErr = null;
+        const emailCandidates = [migratedEmail];
+        for (let r = 1; r <= 5; r++) { try { emailCandidates.push(await window.clientSyntheticEmail_v2368(username + '#r' + r)); } catch(_e) {} }
+        for (const em of emailCandidates) {
+          try { migratedProfile = await window.loginUserWithFirebaseAuth(em, password); if (migratedProfile) break; }
+          catch (le) { lastLoginErr = le; try { await window.logoutFirebaseAuth?.(); } catch(_e) {} if (le && le.code === 'auth/too-many-requests') break; }
+        }
+        if (!migratedProfile && lastLoginErr) throw lastLoginErr;
         if (migratedProfile && migratedProfile.role === 'client' && migratedProfile.clientId) {
           currentUser = migratedProfile;
           window.currentUser = migratedProfile;
@@ -16179,6 +16187,47 @@ console.log('✅ v2.3.110 client sites home');
     if(typeof showToast==='function')showToast('✅ تم إنشاء حساب العميل — يدخل باسم المستخدم وكلمة المرور اللي أدخلتها');
   };
   console.log('✅ v2.3.146 no plaintext client passwords');
+})();
+</script>
+<script>
+/* v2.3.147: زر «تعيين كلمة مرور جديدة للعميل» للمدير — يُنشئ حساب دخول جديد بنفس اسم المستخدم ويوقف القديم */
+(function(){
+  window.resetClientPassword_v2147=async function(clientId){
+    try{
+      if((window.currentRole||'')!=='admin'&&window.actualSystemRole!=='admin')throw new Error('للمدير فقط');
+      const ref=firebase.database().ref('clients/'+clientId);
+      const c=(await ref.get()).val();
+      if(!c||!c.username)throw new Error('العميل ما له اسم مستخدم');
+      const pw=prompt('كلمة المرور الجديدة لـ «'+(c.name||'')+'»\nاسم المستخدم يبقى: '+c.username+'\n(6 خانات على الأقل)');
+      if(pw==null)return;
+      if(String(pw).length<6){alert('كلمة المرور لازم تكون 6 خانات أو أكثر');return;}
+      const n=Number(c.authResetCount||0)+1;
+      if(n>5)throw new Error('وصل العميل للحد الأقصى من مرات التعيين (5) — غيّر اسم المستخدم');
+      const email=await window.clientSyntheticEmail_v2368(c.username+'#r'+n);
+      const prof=await window.createOrRecoverMigratedClient_v2369({name:c.name||c.username,email,password:String(pw),role:'client',clientId:c.id,city:c.city||'',phone:c.phone||''});
+      await firebase.database().ref('users/'+prof.uid).update({clientKey:String(c.id),username:c.username,active:true});
+      const us=(await firebase.database().ref('users').get()).val()||{};
+      const upd={};
+      Object.entries(us).forEach(([uid,u])=>{if(u&&u.role==='client'&&String(u.clientId)===String(c.id)&&uid!==prof.uid&&u.active!==false)upd['users/'+uid+'/active']=false;});
+      upd['clients/'+c.id+'/authUid']=prof.uid;upd['clients/'+c.id+'/authLoginEmail']=email;upd['clients/'+c.id+'/authResetCount']=n;upd['clients/'+c.id+'/authPasswordResetAt']=new Date().toISOString();
+      await firebase.database().ref().update(upd);
+      try{await window.writeAuditLog?.('client_password_reset','تعيين كلمة مرور جديدة لعميل',{clientId:c.id,clientName:c.name})}catch(e){}
+      alert('✅ تم تعيين كلمة المرور الجديدة\n\nالعميل: '+c.name+'\nاسم المستخدم: '+c.username+'\nكلمة المرور: '+pw+'\n\nأرسلها للعميل الآن — لن تظهر مرة ثانية. كلمة المرور القديمة توقفت.');
+    }catch(e){console.error(e);alert('تعذر التعيين: '+(e.message||e.code||e));}
+  };
+  const base=window.openClientDetails;
+  if(typeof base==='function'){
+    window.openClientDetails=function(id){
+      const r=base.apply(this,arguments);
+      try{const acts=document.querySelector('#appContent .app-screen-actions');
+        if(acts&&!acts.querySelector('[data-reset-pw]')&&(window.currentRole==='admin'||window.actualSystemRole==='admin')){
+          const b=document.createElement('button');b.className='submit-btn';b.setAttribute('data-reset-pw','1');b.style.background='#b45309';b.textContent='🔑 تعيين كلمة مرور جديدة للعميل';b.onclick=()=>window.resetClientPassword_v2147(id);acts.appendChild(b);
+        }}catch(e){}
+      return r;
+    };
+    try{openClientDetails=window.openClientDetails}catch(e){}
+  }
+  console.log('✅ v2.3.147 client password reset');
 })();
 </script>
 </body>
