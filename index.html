@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.149">
+<meta name="app-version" content="2.3.150">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -4270,6 +4270,11 @@ onchange="renderPaymentSchedulePreview()">
   <input type="date" class="form-input" id="contractStartDate">
 </div>
 <div class="form-group">
+  <label class="form-label">تاريخ نهاية العقد</label>
+  <input type="date" class="form-input" id="contractEndDate" data-auto="1" oninput="this.dataset.auto='0'" onchange="this.dataset.auto='0'">
+  <div style="font-size:11px;color:#64748b;margin-top:5px;">📌 يُحسب تلقائيًا سنة من تاريخ بداية العقد، ويمكن تعديله للعقود الأطول أو الأقصر (مثل عقد سنتين).</div>
+</div>
+<div class="form-group">
   <label class="form-label">تاريخ الزيارة الأولى</label>
   <input type="date" class="form-input" id="firstVisitDate" title="هذا التاريخ هو مرجع جدول الزيارات ولا يغيّر تاريخ بداية العقد أو جدول الدفعات">
   <div style="font-size:11px;color:#64748b;margin-top:5px;">📌 تغيير هذا التاريخ يعيد ترتيب الزيارات غير المنفذة تلقائيًا حسب تكرار الزيارة.</div>
@@ -4585,8 +4590,8 @@ visitSchedule: generateVisitSchedule(
             status: 'مدفوعة'
         };
     }),
-    start: new Date().toISOString().split('T')[0],
-    end: new Date(new Date().setFullYear(new Date().getFullYear()+1)).toISOString().split('T')[0]
+    start: document.getElementById('contractStartDate')?.value || new Date().toISOString().split('T')[0],
+    end: (window.__resolveContractEndInput_v150 ? window.__resolveContractEndInput_v150() : '')
   };
 
   if ((!newClient.payments || !newClient.payments.length) && Array.isArray(newClient.manualPayments) && newClient.manualPayments.length) {
@@ -5821,6 +5826,12 @@ saveVisitReport=window.saveVisitReport;
       if(!client) return;
       const startInput = document.getElementById('contractStartDate');
       if(startInput) startInput.value = normalizeDateOnly(client.contractStartDate || client.start || startInput.value);
+      const endInput = document.getElementById('contractEndDate');
+      if(endInput){
+        const explicitEnd = normalizeDateOnly(client.contractEndDate || client.endDate || '');
+        endInput.value = explicitEnd || window.__addOneYear_v150(startInput ? startInput.value : (client.contractStartDate||client.start||''));
+        endInput.dataset.auto = explicitEnd ? '0' : '1';
+      }
       const userPreview = document.getElementById('previewUsername');
       const passPreview = document.getElementById('previewPassword');
       if(userPreview) userPreview.textContent = client.username || '—';
@@ -5923,10 +5934,14 @@ saveVisitReport=window.saveVisitReport;
     if(saved){
       if(explicitStartFinal){
         saved.contractStartDate = explicitStartFinal;
-        saved.start = saved.start || explicitStartFinal;
+        saved.start = explicitStartFinal;
       } else if(oldClient?.contractStartDate || oldClient?.start){
         saved.contractStartDate = oldClient.contractStartDate || oldClient.start;
+        saved.start = saved.contractStartDate;
       }
+      /* v2.3.150: تاريخ نهاية العقد — تلقائي سنة من البداية أو المُدخل يدويًا */
+      const endFinal = window.__resolveContractEndInput_v150(saved.contractStartDate);
+      if(endFinal){ saved.contractEndDate = endFinal; saved.endDate = endFinal; saved.end = endFinal; }
       /* لا نعيد توليد جدول الزيارات إلا إذا تغيّر تاريخ البداية أو عدد الزيارات فعلياً */
       if(oldClient && beforeSchedule && !scheduleParamsChangedFinal){
         try { saved.visitSchedule = JSON.parse(beforeSchedule); } catch(e){}
@@ -9887,6 +9902,9 @@ function requestNo(x,index){if(x.requestNo)return x.requestNo;const d=new Date(x
 
 /* شاشة العميل الرئيسية: عداد حي + جدول زيارات + طلباتي */
 window.computeContractEndDate=function(c){
+  /* v2.3.150: تاريخ النهاية المحفوظ يدويًا له الأولوية، وإلا سنة من البداية */
+  const manualEnd=String(c&&(c.contractEndDate||c.endDate)||'').slice(0,10);
+  if(manualEnd && !isNaN(new Date(manualEnd).getTime())) return manualEnd;
   const start=c.contractStartDate||c.start||'';
   if(!start) return '';
   const d=new Date(start);
@@ -16373,6 +16391,35 @@ console.log('✅ v2.3.110 client sites home');
       const out={};for(const k of keys){const full=(p?p+'/':'')+k.replace(/^\//,'');out[k]=(/^(reports|clients)\//.test(full)&&val[k]&&(typeof val[k]==='object'||typeof val[k]==='string'))?await convert(full,val[k]).catch(()=>val[k]):val[k]}return out;
     })().then(v=>oUpd.call(ref,v,cb))};
   console.log('✅ v2.3.149 Google Drive files');
+})();
+</script>
+<script id="v2350-contract-end-date">
+/* v2.3.150: تاريخ نهاية العقد قابل للتعديل — الافتراضي سنة من تاريخ البداية */
+(function(){
+  'use strict';
+  window.__addOneYear_v150=function(start){
+    const v=String(start||'').slice(0,10);
+    if(!v) return '';
+    const d=new Date(v+'T00:00:00Z');
+    if(isNaN(d.getTime())) return '';
+    d.setUTCFullYear(d.getUTCFullYear()+1);
+    return d.toISOString().slice(0,10);
+  };
+  window.__resolveContractEndInput_v150=function(startOverride){
+    const start=startOverride||document.getElementById('contractStartDate')?.value||'';
+    const el=document.getElementById('contractEndDate');
+    const manual=el&&el.dataset.auto==='0'?String(el.value||'').slice(0,10):'';
+    if(manual && !isNaN(new Date(manual).getTime())) return manual;
+    return window.__addOneYear_v150(start);
+  };
+  function syncEnd(){
+    const el=document.getElementById('contractEndDate');
+    if(!el||el.dataset.auto==='0') return;
+    el.value=window.__addOneYear_v150(document.getElementById('contractStartDate')?.value||'');
+  }
+  document.addEventListener('input',e=>{ if(e.target&&e.target.id==='contractStartDate') syncEnd(); },true);
+  document.addEventListener('change',e=>{ if(e.target&&e.target.id==='contractStartDate') syncEnd(); },true);
+  console.log('✅ v2.3.150 editable contract end date');
 })();
 </script>
 </body>
