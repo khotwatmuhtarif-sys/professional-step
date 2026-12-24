@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.150">
+<meta name="app-version" content="2.3.151">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -310,7 +310,9 @@
 
     window.saveClientToFirebase = async function(client) {
       try {
-        await db_fire.ref('clients/' + client.id).set(client);
+        /* v2.3.151: حذف القيم undefined (مثل password بعد نقل الدخول لـ Firebase Auth) — Firebase يرفض الحفظ كله بسببها */
+        const cleanClient = JSON.parse(JSON.stringify(client));
+        await db_fire.ref('clients/' + client.id).set(cleanClient);
         console.log('✅ تم حفظ العميل في Firebase:', client.username);
         window.__lastFirebaseSaveError = null;
         return true;
