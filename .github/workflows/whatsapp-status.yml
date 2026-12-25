@@ -1,0 +1,18 @@
+name: WhatsApp Connection Status
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Green API instance state (no message is sent)
+        env:
+          ID: ${{ secrets.GREEN_API_ID_INSTANCE }}
+          TOKEN: ${{ secrets.GREEN_API_TOKEN }}
+        run: |
+          SHARD="${ID:0:4}"
+          echo "state:"; curl -s "https://${SHARD}.api.greenapi.com/waInstance${ID}/getStateInstance/${TOKEN}"; echo
+          echo "status:"; curl -s "https://${SHARD}.api.greenapi.com/waInstance${ID}/getStatusInstance/${TOKEN}"; echo
