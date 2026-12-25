@@ -1,18 +1,58 @@
 name: WhatsApp Connection Status
 
+# يفحص ربط رقم التنبيهات مع Green API كل 3 ساعات بدون إرسال أي رسالة.
+# إذا انفصل: يفتح Issue في المستودع (يوصل لصاحب الحساب على الإيميل) والتشغيل يفشل.
+# إذا رجع الربط: يقفل الـ Issue تلقائياً.
 on:
+  schedule:
+    - cron: '17 */3 * * *'
   workflow_dispatch:
+
+permissions:
+  issues: write
 
 jobs:
   status:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Check Green API instance state (no message is sent)
+      - name: Check Green API instance state
+        id: check
         env:
           ID: ${{ secrets.GREEN_API_ID_INSTANCE }}
           TOKEN: ${{ secrets.GREEN_API_TOKEN }}
         run: |
           SHARD="${ID:0:4}"
-          echo "state:"; curl -s "https://${SHARD}.api.greenapi.com/waInstance${ID}/getStateInstance/${TOKEN}"; echo
-          echo "status:"; curl -s "https://${SHARD}.api.greenapi.com/waInstance${ID}/getStatusInstance/${TOKEN}"; echo
+          STATE=$(curl -s --max-time 30 "https://${SHARD}.api.greenapi.com/waInstance${ID}/getStateInstance/${TOKEN}" | sed -n 's/.*"stateInstance":"\([^"]*\)".*/\1/p')
+          echo "state: ${STATE:-unknown}"
+          echo "state=${STATE:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Open alert issue if disconnected
+        if: steps.check.outputs.state != 'authorized'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATE: ${{ steps.check.outputs.state }}
+        run: |
+          OPEN=$(gh issue list -R "$GITHUB_REPOSITORY" --label whatsapp-down --state open --json number -q '.[0].number')
+          if [ -z "$OPEN" ]; then
+            gh label create whatsapp-down -R "$GITHUB_REPOSITORY" --color B60205 --description "WhatsApp alerts disconnected" 2>/dev/null || true
+            gh issue create -R "$GITHUB_REPOSITORY" --label whatsapp-down --assignee "${{ github.repository_owner }}" \
+              --title "⚠️ واتساب التنبيهات انفصل — WhatsApp alerts disconnected" \
+              --body "حالة ربط رقم التنبيهات في Green API الآن: **${STATE}**.
+
+          التنبيهات ما راح توصل قروب الألرت لين يرجع الربط.
+
+          **الحل:** افتح https://console.green-api.com ← الـ instance ← Get QR، وامسح الرمز من جوال رقم التنبيهات: واتساب ← الأجهزة المرتبطة ← ربط جهاز.
+
+          هذا التنبيه ينقفل تلقائياً أول ما يرجع الربط."
+          fi
+          exit 1
+
+      - name: Close alert issue if connected again
+        if: steps.check.outputs.state == 'authorized'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --label whatsapp-down --state open --json number -q '.[].number'); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "✅ رجع الربط (authorized) — $(date -u +%F' '%H:%M) UTC"
+          done
