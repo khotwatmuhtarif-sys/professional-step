@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.151">
+<meta name="app-version" content="2.3.152">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16422,6 +16422,122 @@ console.log('✅ v2.3.110 client sites home');
   document.addEventListener('input',e=>{ if(e.target&&e.target.id==='contractStartDate') syncEnd(); },true);
   document.addEventListener('change',e=>{ if(e.target&&e.target.id==='contractStartDate') syncEnd(); },true);
   console.log('✅ v2.3.150 editable contract end date');
+})();
+</script>
+<script id="v23152-client-branches">
+/* v2.3.152: عملاء متعددي الفروع — العميل يدخل بحساب واحد ويختار فرعه،
+   وكل فرع يظهر لحاله (زياراته وتقاريره وجدوله) بدون أي مجموع للفروع. */
+(function(){
+  const KEY='kh_site_scope';
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const role=()=>(typeof currentRole!=='undefined'?currentRole:window.currentRole);
+  const cid=()=>(typeof currentClientId!=='undefined'?currentClientId:window.currentClientId);
+  const sid=v=>String(v&&v.siteId||'main');
+  const isDone=(c,v)=>window.__visitDone2?window.__visitDone2(c,v):(/منفذ|مكتم/.test(String(v.status||''))||!!v.reportId||!!v.executionDate);
+  let realClient=null, realReports=null;
+  const getScope=()=>{try{const s=JSON.parse(sessionStorage.getItem(KEY)||'null');return s&&String(s.cid)===String(cid())?s.sid:null}catch(e){return null}};
+  const setScope=s=>{try{s?sessionStorage.setItem(KEY,JSON.stringify({cid:cid(),sid:s})):sessionStorage.removeItem(KEY)}catch(e){}};
+  function findIdx(){return (window.db&&db.clients||[]).findIndex(x=>String(x.id)===String(cid()))}
+  function multi(c){return c&&Array.isArray(c.sites)&&c.sites.length>1}
+  function siteReports(c,reps,site,numMap){
+    const nums=new Set((c.visitSchedule||[]).filter(v=>sid(v)===site.id).map(v=>String(v.number)));
+    const repIds=new Set((c.visitSchedule||[]).filter(v=>sid(v)===site.id&&v.reportId).map(v=>String(v.reportId)));
+    return reps.filter(r=>{
+      if(String(r.clientId)!==String(c.id))return true;
+      if(r.siteId)return String(r.siteId)===site.id;
+      if(repIds.has(String(r.id)))return true;
+      if(r.visitNumber!=null&&r.visitNumber!=='')return nums.has(String(r.visitNumber));
+      return true; /* طوارئ بدون رقم زيارة: تظهر لكل الفروع */
+    }).map(r=>String(r.clientId)===String(c.id)&&numMap[String(r.visitNumber)]!=null?Object.assign({},r,{visitNumber:numMap[String(r.visitNumber)],__origVisitNumber:r.visitNumber}):r);
+  }
+  /* يرجّع البيانات الحقيقية مكانها */
+  function unscope(){
+    if(!realClient&&!realReports)return;
+    const i=findIdx();
+    if(realClient&&i>-1&&db.clients[i]&&db.clients[i].__scoped)db.clients[i]=realClient;
+    if(realReports&&db.reports&&db.reports.__scoped)db.reports=realReports;
+    realClient=null;realReports=null;
+  }
+  /* يطبّق نطاق الفرع المختار على البيانات في الذاكرة (العرض فقط) */
+  function ensureScope(){
+    if(role()!=='client'||!window.db)return null;
+    const i=findIdx();if(i<0)return null;
+    let c=db.clients[i];
+    if(c.__scoped){ if(db.reports&&!db.reports.__scoped&&realClient){realReports=db.reports;const site=(realClient.sites||[]).find(s=>s.id===c.__siteId);if(site){const r=siteReports(realClient,db.reports,site,c.__numMap||{});r.__scoped=true;db.reports=r}} return c; }
+    if(!multi(c))return null;
+    const s=getScope(); const site=s&&c.sites.find(x=>String(x.id)===String(s));
+    if(!site)return null;
+    realClient=c;
+    const list=(c.visitSchedule||[]).filter(v=>sid(v)===site.id);
+    const numMap={};
+    const sched=list.map((v,k)=>{numMap[String(v.number)]=k+1;return Object.assign({},v,{number:k+1,__origNumber:v.number})});
+    const done=sched.filter(v=>isDone(c,v)).length;
+    const clone=Object.assign({},c,{visitSchedule:sched,visits:sched.length,used:done,usedVisits:done,remaining:Math.max(0,sched.length-done),__scoped:true,__siteId:site.id,__siteName:site.name,__numMap:numMap,__real:c});
+    delete clone.sites;
+    db.clients[i]=clone;
+    if(Array.isArray(db.reports)){realReports=db.reports;const r=siteReports(c,db.reports,site,numMap);r.__scoped=true;db.reports=r}
+    return clone;
+  }
+  window.__ensureSiteScope=ensureScope;
+  /* أي حفظ لازم يكون على البيانات الحقيقية */
+  const baseSave=window.saveDB;
+  if(typeof baseSave==='function'){window.saveDB=function(){const had=!!realClient;const keepS=getScope();unscope();try{return baseSave.apply(this,arguments)}finally{if(had&&keepS)ensureScope()}};try{saveDB=window.saveDB}catch(e){}}
+  const baseSaveClient=window.saveClientToFirebase;
+  if(typeof baseSaveClient==='function'){window.saveClientToFirebase=async function(client){
+    if(client&&client.__scoped&&client.__real){const real=client.__real;
+      for(const k of Object.keys(client)){if(/^(visitSchedule|visits|used|usedVisits|remaining|sites)$/.test(k)||k.startsWith('__'))continue;real[k]=client[k]}
+      return baseSaveClient.call(this,real);}
+    return baseSaveClient.apply(this,arguments)}}
+
+  function chooserHTML(c){
+    const sched=c.visitSchedule||[];
+    const cards=c.sites.map(site=>{const vs=sched.filter(v=>sid(v)===site.id);const done=vs.filter(v=>isDone(c,v)).length;const nxt=vs.find(v=>!isDone(c,v));
+      return `<div class="card" style="cursor:pointer;margin-bottom:12px;border-right:5px solid #8ab53a" onclick="selectClientSite('${esc(site.id)}')">
+        <div style="font-size:18px;font-weight:900;color:var(--primary)">🏢 ${esc(site.name)}</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:14px">
+          <div>الزيارات: <b>${vs.length}</b></div><div>المنفذة: <b style="color:#16a34a">${done}</b></div><div>المتبقية: <b>${Math.max(0,vs.length-done)}</b></div>
+        </div>
+        <div style="margin-top:6px;font-size:13px;color:var(--text-light)">${nxt?'الزيارة القادمة: '+esc(nxt.date||'-'):'✅ اكتملت الزيارات'}</div>
+        <div style="margin-top:10px;font-weight:800;color:#1a3350">دخول الفرع ←</div></div>`}).join('');
+    return `<div class="app-screen-head"><div><div class="app-screen-title">🏢 فروعك</div><div class="app-screen-sub">${esc(c.name||'')} — اختر الفرع لعرض زياراته وتقاريره</div></div></div>${cards}`;
+  }
+  function barHTML(c){
+    return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;background:#1a3350;color:#fff">
+      <div style="font-weight:900">🏢 ${esc(c.__siteName)}</div>
+      <button class="submit-btn" style="width:auto;padding:6px 14px;background:#8ab53a" onclick="selectClientSite(null)">🔁 فروعك</button></div>`;
+  }
+  window.selectClientSite=function(s){
+    unscope();setScope(s);if(s)ensureScope();
+    try{window.renderPanel('home')}catch(e){try{renderPanel('home')}catch(_){}}
+  };
+  function wrapHome(fn){return function(){
+    if(role()==='client'){const i=findIdx();const raw=i>-1?(db.clients[i].__real||db.clients[i]):null;
+      if(raw&&multi(raw)){const c=ensureScope();if(!c)return chooserHTML(raw);return barHTML(c)+String(fn.apply(this,arguments))}}
+    return fn.apply(this,arguments)}}
+  const baseHome=window.clientHome;
+  if(typeof baseHome==='function'){window.clientHome=wrapHome(baseHome);try{clientHome=window.clientHome}catch(e){}}
+  const baseGet=window.getPanelHTML;
+  if(typeof baseGet==='function'){window.getPanelHTML=function(id){
+    if(role()==='client'){const i=findIdx();const raw=i>-1?(db.clients[i].__real||db.clients[i]):null;
+      if(raw&&multi(raw)&&!/pay|request|complain|profile|setting|account|notif/i.test(String(id))){const c=ensureScope();if(!c)return chooserHTML(raw);
+        const html=String(baseGet.apply(this,arguments));return id==='home'||html.indexOf('selectClientSite(null)')>-1?html:barHTML(c)+html}}
+    return baseGet.apply(this,arguments)};try{getPanelHTML=window.getPanelHTML}catch(e){}}
+  ['openReportDetails','showClientSchedule','openClientVisitSchedule'].forEach(n=>{const f=window[n];if(typeof f!=='function')return;window[n]=function(){ensureScope();return f.apply(this,arguments)}});
+
+  /* شاشة المدير: بدل مجموع الزيارات نعرض زيارات كل فرع */
+  function sitesText(c){const sched=c.visitSchedule||[];return c.sites.map(s=>esc(s.name)+': '+(sched.filter(v=>sid(v)===s.id).length||s.visits||0)).join(' · ')}
+  const baseDetails=window.openClientDetails;
+  if(typeof baseDetails==='function'){window.openClientDetails=function(id){const r=baseDetails.apply(this,arguments);
+    try{const c=(db.clients||[]).find(x=>String(x.id)===String(id));if(multi(c)){document.querySelectorAll('.app-detail-cell').forEach(cell=>{const sm=cell.querySelector('small');if(sm&&/عدد الزيارات/.test(sm.textContent)){sm.textContent='الفروع والزيارات';cell.querySelector('b').innerHTML=sitesText(c)}})}}catch(e){}
+    return r}}
+  function fixClientsTable(){try{(db.clients||[]).filter(multi).forEach(c=>{
+    document.querySelectorAll('tr').forEach(tr=>{const tds=tr.querySelectorAll('td');if(!tds.length||tds[0].textContent.trim()!=='#'+c.id)return;
+      tds.forEach(td=>{if(/^\s*\d+\/\d+/.test(td.textContent)&&!td.dataset.sitesFixed){td.dataset.sitesFixed='1';const sched=c.visitSchedule||[];
+        td.innerHTML=c.sites.map(st=>{const vs=sched.filter(v=>sid(v)===st.id);return '🏢 '+esc(st.name)+': '+vs.filter(v=>isDone(c,v)).length+'/'+vs.length}).join('<br>')}})})})}catch(e){}}
+  const baseRender=window.renderPanel;
+  if(typeof baseRender==='function'){window.renderPanel=async function(id){const r=await baseRender.apply(this,arguments);if(role()!=='client')setTimeout(fixClientsTable,50);return r};try{renderPanel=window.renderPanel}catch(e){}}
+  new MutationObserver(()=>{if(role()!=='client'&&document.getElementById('clientsTableBody'))fixClientsTable()}).observe(document.documentElement,{childList:true,subtree:true});
+  console.log('✅ v2.3.152 client branches');
 })();
 </script>
 </body>
