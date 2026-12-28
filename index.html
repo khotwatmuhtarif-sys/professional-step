@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.157">
+<meta name="app-version" content="2.3.158">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -7916,7 +7916,7 @@ https://khotwatmuhtarif-sys.github.io/professional-step/
     const n=Number(s); return Number.isFinite(n)?n:0;
   };
   const sar = (v)=>`${num(v).toLocaleString('en-US',{maximumFractionDigits:2})} ريال`;
-  const dateOnly=(value)=>{ if(!value) return ''; const d=new Date(value); if(Number.isNaN(d.getTime())) return String(value).split('T')[0]; return d.toISOString().split('T')[0]; };
+  /* v2.3.158: كائن التاريخ يُقرأ بتوقيت الجهاز (كان UTC يحوّل «اليوم» إلى أمس في السعودية) */ const dateOnly=(value)=>{ if(!value) return ''; if(value instanceof Date){ if(Number.isNaN(value.getTime())) return ''; return value.getFullYear()+'-'+String(value.getMonth()+1).padStart(2,'0')+'-'+String(value.getDate()).padStart(2,'0'); } const d=new Date(value); if(Number.isNaN(d.getTime())) return String(value).split('T')[0]; return d.toISOString().split('T')[0]; };
   const todayOnly=()=>{ const d=new Date(); d.setHours(0,0,0,0); return d; };
   const completedStatus=(s)=>['مكتمل','منفذة','تم التنفيذ','تمت المراجعة','تم التنفيذ بدون تقرير','completed','done'].includes(String(s||'').trim());
   window.formatSAR = sar;
@@ -7962,7 +7962,8 @@ https://khotwatmuhtarif-sys.github.io/professional-step/
     return (db.clients||[]).flatMap(client => (client.visitSchedule||[]).map((v,index)=>{
       const d=new Date(v.date); if(!Number.isNaN(d.getTime())) d.setHours(0,0,0,0);
       const rep=reportForVisit(client,v,index);
-      const completed=completedStatus(v.status) || !!v.doneAt || !!v.reportId || !!rep;
+      /* v2.3.158: نفس قاعدة الرئيسية — المنفذ ما سُجل على الزيارة نفسها، لا تقرير عقد قديم أو طوارئ يحمل نفس الرقم */
+      const completed=completedStatus(v.status) || !!v.doneAt || !!v.completedAt || !!v.reportId || !!v.executionDate;
       return {clientId:client.id, client:client.name||'—', contractNo:client.contractNo||client.contractNumber||client.id, visitIndex:index, number:v.number||index+1, total:(client.visitSchedule||[]).length || num(client.visits), tech:v.tech||'غير محدد', date:v.date||'', type:v.type||'زيارة دورية', status: completed ? (v.status||'مكتمل') : (v.status||'مجدولة'), completed, overdue:!completed && !Number.isNaN(d.getTime()) && d<today, report:rep, raw:v};
     }));
   };
@@ -11723,7 +11724,7 @@ function expiringContracts60(days=30){
 
 function renderVisitList60(items,title){
   if(!items.length) return `<div class="admin-kpi-empty-v2360">لا توجد بيانات ضمن هذا القسم.</div>`;
-  return `<div class="admin-kpi-list-v2360">${items.slice(0,12).map(x=>`
+  return `<div class="admin-kpi-list-v2360">${items.slice(0,300).map(x=>`
     <div class="admin-kpi-row-v2360">
       <div><div class="admin-kpi-client-v2360">${esc60(x.clientName)}</div><div class="admin-kpi-meta-v2360">العقد #${esc60(x.contractNo||'-')} — الزيارة ${esc60(x.visitNo)}</div></div>
       <div><span class="admin-kpi-badge-v2360">${esc60(fmt60(x.date))}</span></div>
@@ -16615,8 +16616,21 @@ console.log('✅ v2.3.110 client sites home');
     ['logout','doLogout','signOutUser'].forEach(n=>{const o=window[n];if(typeof o==='function'){window[n]=function(){html='';return o.apply(this,arguments)};}});
   }
   const dash=window.renderAdminDashboard_v2360;
+  /* v2.3.158: إذا رُسمت الرئيسية من نسخة الجهاز قبل وصول بيانات السحابة نعيد رسمها، ونضيء زر الرئيسية */
+  let drawn=false;
+  const loadC=window.loadClientsFromFirebase;
+  if(loadC)window.loadClientsFromFirebase=async function(){
+    const r=await loadC.apply(this,arguments);
+    if(drawn&&role()==='admin'&&document.querySelector('.admin-kpi-grid-v2360'))setTimeout(()=>window.renderAdminDashboard_v2360(),0);
+    return r;
+  };
   if(dash)window.renderAdminDashboard_v2360=async function(){
     const r=await dash.apply(this,arguments);
+    if(role()==='admin'&&document.querySelector('.admin-kpi-grid-v2360')){
+      drawn=true;
+      const nav=[...document.querySelectorAll('.nav-item')],home=nav.find(b=>/renderPanel\('home'/.test(b.getAttribute('onclick')||''));
+      if(home){nav.forEach(b=>b.classList.toggle('active',b===home))}
+    }
     if(role()==='admin')setTimeout(()=>window.__prefetchReports&&window.__prefetchReports(),1500);
     return r;
   };
