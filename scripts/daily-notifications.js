@@ -122,7 +122,27 @@ function fmtAmount(v) {
   return Number.isFinite(n) && n ? `${n.toLocaleString('en-US')} SAR` : '';
 }
 
-async function sendWhatsApp(message) {
+// v2.3.154: التنبيه يطلع كبطاقة ملونة (صورة) + النص كتعليق. لو تعذر رسم/إرسال الصورة يرجع للنص العادي.
+const { renderCard } = require('./card');
+async function sendWhatsApp(message, type) {
+  try {
+    const png = renderCard(message, type);
+    if (png) {
+      const shardM = String(GREEN_API_ID_INSTANCE).slice(0, 4);
+      const form = new FormData();
+      form.append('chatId', GREEN_API_GROUP_ID);
+      form.append('caption', message);
+      form.append('file', new Blob([png], { type: 'image/png' }), 'hatem-alert.png');
+      const r = await fetch(`https://${shardM}.media.greenapi.com/waInstance${GREEN_API_ID_INSTANCE}/sendFileByUpload/${GREEN_API_TOKEN}`, { method: 'POST', body: form });
+      const b = await r.text();
+      if (r.ok) { console.log('WhatsApp card sent:', b); return; }
+      console.warn('Card send failed, falling back to text:', r.status, b);
+    }
+  } catch (e) { console.warn('Card render/send error, falling back to text:', e.message); }
+  return sendWhatsAppText(message);
+}
+
+async function sendWhatsAppText(message) {
   const shard = String(GREEN_API_ID_INSTANCE).slice(0, 4);
   const url = `https://${shard}.api.greenapi.com/waInstance${GREEN_API_ID_INSTANCE}/sendMessage/${GREEN_API_TOKEN}`;
   const res = await fetch(url, {
@@ -147,7 +167,7 @@ async function sendOnce(eventKey, message, meta = {}) {
     return false;
   }
 
-  await sendWhatsApp(message);
+  await sendWhatsApp(message, meta.type);
   await ref.set({
     sentAt: admin.database.ServerValue.TIMESTAMP,
     sentDate: todayRiyadhISO(),
@@ -157,7 +177,22 @@ async function sendOnce(eventKey, message, meta = {}) {
 }
 
 function visitMessage(c, cid, visit, index, total, days) {
-  const number = visit?.number || index + 1;
+  let number = visit?.number || index + 1;
+  // v2.3.154: عميل متعدد الفروع — رقم الزيارة وإجماليها داخل الفرع نفسه + اسم الفرع
+  if (visit?.siteId && Array.isArray(c?.sites) && c.sites.length > 1) {
+    const same = visitsOf(c).filter(v => v && String(v.siteId || 'main') === String(visit.siteId));
+    number = same.indexOf(visit) + 1; total = same.length;
+    const site = c.sites.find(s => String(s.id) === String(visit.siteId));
+    if (site) return withBranchLabel(c, [
+      '🔔 زيارة غدًا / Visit Tomorrow',
+      `👤 العميل / Customer: ${clientName(c)}`,
+      `🏢 الفرع / Site: ${site.name}`,
+      `📄 العقد / Contract: #${cid}`,
+      `📅 الزيارة / Visit: ${number} / ${total}`,
+      `🗓️ الموعد / Date: ${String(visit?.date || visit?.scheduledVisitDate || '').slice(0, 10)}`,
+      '⏰ غدًا / Tomorrow',
+    ]).join('\n');
+  }
   const date = String(visit?.date || visit?.scheduledVisitDate || '').slice(0, 10);
   return withBranchLabel(c, [
     '🔔 زيارة غدًا / Visit Tomorrow',
@@ -333,7 +368,7 @@ async function processWhatsAppNotificationQueue() {
     console.log('[WA-QUEUE] Sending:', key);
 
     try {
-      await sendWhatsApp(message);
+      await sendWhatsApp(message, (typeof item !== 'undefined' && item && item.type) || '');
 
       await itemRef.update({
         status: 'sent',
