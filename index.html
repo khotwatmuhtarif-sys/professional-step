@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.156">
+<meta name="app-version" content="2.3.157">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -247,7 +247,8 @@
 
     window.loadAuditLogs = async function(limit) {
       // جلب السجل ثم ترتيبه محلياً حتى يعمل بدون إضافة .indexOn إلى قواعد Firebase.
-      const snap = await db_fire.ref('auditLogs').get();
+      // v2.3.157: مفاتيح push مرتبة زمنياً، فنطلب آخر السجلات فقط بدل السجل كاملاً (لا يحتاج indexOn)
+      const snap = await db_fire.ref('auditLogs').orderByKey().limitToLast(limit || 100).get();
       const data = snap.exists() ? snap.val() : {};
       return Object.values(data || {})
         .sort((a,b) => String(b.createdAt||'').localeCompare(String(a.createdAt||'')))
@@ -278,6 +279,7 @@
     const data = snapshot.exists() ? snapshot.val() : {};
     db.reports = Object.values(data || {})
       .sort((a, b) => (b.id || 0) - (a.id || 0));
+    window.__reportsLoadedAt = Date.now();
     window.__reportsLoaded = true; // v2.3.51 Lazy Loading: علامة تمنع إعادة التحميل بدون داعي
     setTimeout(saveDB, 0); // v2.3.51 Performance Optimization: نؤجلها عن مسار الحرج بدل ما تعطّل الرسم
     return db.reports;
@@ -3839,6 +3841,9 @@ function adminUsersManagement(){
 let systemUsersCache=[];
 async function loadUsersManagement(){
   try{
+    // v2.3.157: نعرض آخر قائمة فوراً، ونحمّل الحسابات والسجل معاً بدل واحد بعد الآخر
+    if(systemUsersCache.length && document.querySelector('#usersTableWrap') && !document.querySelector('#usersTableWrap table')) filterUsersTable();
+    const logsPromise=window.loadAuditLogs(50); logsPromise.catch(()=>{});
     systemUsersCache=await window.listSystemUsers();
     const active=systemUsersCache.filter(u=>u.active!==false).length;
     const admins=systemUsersCache.filter(u=>u.role==='admin').length;
@@ -3846,9 +3851,9 @@ async function loadUsersManagement(){
     const clients=systemUsersCache.filter(u=>u.role==='client').length;
     const stats=document.getElementById('usersStats');
     if(stats) stats.innerHTML=`<div class="stat-card"><span class="stat-num">${systemUsersCache.length}</span><span class="stat-label">إجمالي الحسابات</span></div><div class="stat-card"><span class="stat-num green">${active}</span><span class="stat-label">حساب نشط</span></div><div class="stat-card"><span class="stat-num gold">${employees}</span><span class="stat-label">الموظفون</span></div><div class="stat-card"><span class="stat-num">${admins+clients}</span><span class="stat-label">مديرون وعملاء</span></div>`;
-    renderUsersTable(systemUsersCache);
+    filterUsersTable();
     try {
-      const logs=await window.loadAuditLogs(50);
+      const logs=await logsPromise;
       renderAuditLogs(logs);
     } catch(logError) {
       const auditWrap=document.getElementById('auditLogsWrap');
@@ -7775,32 +7780,49 @@ https://khotwatmuhtarif-sys.github.io/professional-step/
     window.__reportsLoading = true;
     window.loadReportsFromFirebase().finally(()=>{
       window.__reportsLoading = false;
-      if (window.currentPanel === panelId) renderPanel(panelId, null, true);
+      // v2.3.157: نعيد الرسم فقط إذا كانت القائمة نفسها ما زالت معروضة (لا نُخرج المستخدم من تقرير فتحه)
+      const mark=document.getElementById('reportsListMark');
+      if (!mark || window.currentPanel !== panelId) return;
+      if (window.__reportsLoaded) { renderPanel(panelId, null, true); return; }
+      if (mark.dataset.wait) mark.innerHTML='⚠️ تعذر تحميل التقارير. <button class="submit-btn" style="width:auto;margin-top:10px" onclick="renderPanel(\''+panelId+'\')">🔄 إعادة المحاولة</button>';
     });
   }
+  // v2.3.157: عرض فوري من النسخة المحفوظة في الجهاز مع تحديث بالخلفية إذا مرّ أكثر من دقيقتين
+  function reportsMark(panelId){
+    if (!window.__reportsLoaded || Date.now()-(window.__reportsLoadedAt||0) > 120000) ensureReportsLoadedThenRerender(panelId);
+    return '<i id="reportsListMark" hidden></i>';
+  }
+  window.__prefetchReports=function(){
+    if (window.__reportsLoaded || window.__reportsLoading || navigator.connection?.saveData) return;
+    window.__reportsLoading = true;
+    window.loadReportsFromFirebase().finally(()=>{
+      window.__reportsLoading = false;
+      if (window.__reportsLoaded && document.getElementById('reportsListMark') && ['reports','all_reports'].includes(window.currentPanel)) renderPanel(window.currentPanel, null, true);
+    });
+  };
   function reportsLoadingPlaceholder(title, panelId){
     ensureReportsLoadedThenRerender(panelId);
-    return `<div class="section-title">${title}</div><div class="card" style="text-align:center;padding:30px">⏳ جاري تحميل التقارير...</div>`;
+    return `<div class="section-title">${title}</div><div class="card" id="reportsListMark" data-wait="1" style="text-align:center;padding:30px">⏳ جاري تحميل التقارير...</div>`;
   }
 
   window.employeeReports=function(){
     // v2.3.51: أول فتح للقسم يحمّل التقارير من فايربيس إن لم تكن محمّلة مسبقاً
-    if (!window.__reportsLoaded) return reportsLoadingPlaceholder('📋 تقاريري', 'reports');
+    if (!window.__reportsLoaded && !reports().length) return reportsLoadingPlaceholder('📋 تقاريري', 'reports');
     // v2.3.2: "تقاريري" تعرض الآن تقارير جميع الفنيين لكل العملاء، وتبقى قابلة للتعديل من أي فني
     const all=reports().slice();
     const grouped={}; all.forEach(r=>{const c=reportClient(r)||{}; const key=String(c.id||r.clientId||r.client||'other'); if(!grouped[key]) grouped[key]={client:c,reports:[]}; grouped[key].reports.push(r);});
     const blocks=Object.values(grouped).map(g=>{g.reports.sort((a,b)=>(Number(a.visitNumber||999)-Number(b.visitNumber||999))||String(a.date||'').localeCompare(String(b.date||''))); return `<div class="card"><div class="section-title">🏢 ${e(g.client.name||g.reports[0]?.client||'عميل')}</div>${g.reports.map(r=>`<div class="report-card" onclick="openReportDetails(${Number(r.id)})"><div class="report-icon">📄</div><div class="report-info"><div class="report-title">${e(reportVisitLabel(g.client,r))} — ${e(r.type||'زيارة')}</div><div class="report-date">${e(r.actualExecutionDate||r.date||'')} ${r.lastEditedBy?`| آخر تعديل: ${e(r.lastEditedBy)}`:''}</div></div><span class="visit-badge done">تعديل</span></div>`).join('')}</div>`}).join('');
-    return `<div class="section-title">📋 تقاريري</div>${blocks||'<div class="card">لا توجد تقارير مرفوعة حتى الآن</div>'}`;
+    return `${reportsMark('reports')}<div class="section-title">📋 تقاريري</div>${blocks||'<div class="card">لا توجد تقارير مرفوعة حتى الآن</div>'}`;
   };
 
   window.adminAllReports=function(){
     // v2.3.51: أول فتح للقسم يحمّل التقارير من فايربيس إن لم تكن محمّلة مسبقاً
-    if (!window.__reportsLoaded) return reportsLoadingPlaceholder('📊 جميع التقارير حسب العميل', 'all_reports');
+    if (!window.__reportsLoaded && !reports().length) return reportsLoadingPlaceholder('📊 جميع التقارير حسب العميل', 'all_reports');
     const q=(window.__adminReportsQuery||'').toLowerCase();
     const ids=new Set(reports().map(r=>String(r.clientId)).filter(Boolean));
     const list=Array.from(ids).map(id=>clientById(id)||{id,name:(reports().find(r=>String(r.clientId)===id)||{}).client||'عميل'}).filter(c=>{const txt=[c.name,c.id,c.contractNo,c.contractNumber,c.username].join(' ').toLowerCase(); return !q||txt.includes(q);});
     const cards=list.map(c=>{const reps=reports().filter(r=>String(r.clientId)===String(c.id)).sort((a,b)=>(Number(a.visitNumber||999)-Number(b.visitNumber||999))||String(a.date||'').localeCompare(String(b.date||''))); return `<div class="client-select-card" onclick="showAdminClientReports(${Number(c.id)})"><div class="client-avatar">🏢</div><div style="flex:1"><div style="font-weight:800">${e(c.name||'عميل')}</div><div style="font-size:12px;color:var(--text-light)">#${e(c.contractNo||c.contractNumber||c.id)} — ${reps.length} تقرير</div></div><span class="report-arrow">›</span></div>`;}).join('');
-    return `<div class="section-title">📊 جميع التقارير حسب العميل</div><div class="card"><div class="form-group"><label class="form-label">🔍 بحث باسم العميل أو رقم العقد</label><input class="form-input" value="${e(window.__adminReportsQuery||'')}" oninput="window.__adminReportsQuery=this.value; renderPanel('all_reports')" placeholder="مثال: التوفير لاند / السنبلة / 1007"></div><button class="submit-btn" style="margin-bottom:12px" onclick="loadReportsFromFirebase().then(()=>renderPanel('all_reports'))">🔄 تحديث التقارير</button>${cards||'<div class="card">لا توجد تقارير</div>'}</div>`;
+    return `${reportsMark('all_reports')}<div class="section-title">📊 جميع التقارير حسب العميل</div><div class="card"><div class="form-group"><label class="form-label">🔍 بحث باسم العميل أو رقم العقد</label><input class="form-input" value="${e(window.__adminReportsQuery||'')}" oninput="window.__adminReportsQuery=this.value; renderPanel('all_reports')" placeholder="مثال: التوفير لاند / السنبلة / 1007"></div><button class="submit-btn" style="margin-bottom:12px" onclick="loadReportsFromFirebase().then(()=>renderPanel('all_reports'))">🔄 تحديث التقارير</button>${cards||'<div class="card">لا توجد تقارير</div>'}</div>`;
   };
   if(typeof adminAllReports!=='undefined') adminAllReports=window.adminAllReports;
   window.showAdminClientReports=function(clientId){
@@ -16570,6 +16592,35 @@ console.log('✅ v2.3.110 client sites home');
     return base.call(this,framed,Object.assign({},options,{city:''}));
   };
   console.log('✅ v2.3.155 hatem frames');
+})();
+</script>
+<script id="v23157-screen-speed">
+/* v2.3.157: سرعة التنقل — الطوارئ تُحمّل مرة واحدة عند فتح الشاشة وتعرض آخر قائمة فوراً، والتقارير تُجهّز بالخلفية للمدير */
+(function(){
+  const role=()=>{try{return currentRole}catch(e){return window.currentRole}};
+  const load=window.loadEmergencyRequests;
+  if(load){
+    let box0=null,t0=0,p0=null,html='';
+    window.loadEmergencyRequests=function(){
+      const box=document.getElementById('emergencyTable');if(!box)return Promise.resolve();
+      // نفس الشاشة استدعت التحميل أكثر من مرة خلال فتحها: نكتفي بالأول
+      if(box===box0&&Date.now()-t0<600)return p0;
+      box0=box;t0=Date.now();
+      const p=Promise.resolve(load.apply(this,arguments));p0=p;
+      if(html&&role()==='admin')box.innerHTML=html; // آخر قائمة بدل شاشة الانتظار
+      p.then(()=>{if(document.getElementById('emergencyTable')===box&&role()==='admin')html=box.innerHTML});
+      return p;
+    };
+    try{loadEmergencyRequests=window.loadEmergencyRequests}catch(e){}
+    ['logout','doLogout','signOutUser'].forEach(n=>{const o=window[n];if(typeof o==='function'){window[n]=function(){html='';return o.apply(this,arguments)};}});
+  }
+  const dash=window.renderAdminDashboard_v2360;
+  if(dash)window.renderAdminDashboard_v2360=async function(){
+    const r=await dash.apply(this,arguments);
+    if(role()==='admin')setTimeout(()=>window.__prefetchReports&&window.__prefetchReports(),1500);
+    return r;
+  };
+  console.log('✅ v2.3.157 screen speed');
 })();
 </script>
 </body>
