@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.155">
+<meta name="app-version" content="2.3.156">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -12,7 +12,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pro Step">
 <meta name="theme-color" content="#1a3a5c">
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+<!-- v2.3.156: الخط لا يعطّل ظهور الصفحة -->
+<link rel="preconnect" href="https://www.gstatic.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
 <!-- Firebase CDN - نسخة تعمل بشكل كامل -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -10278,12 +10281,15 @@ try{downloadReportPDF=window.downloadReportPDF}catch(e){}
 // v2.3.2: تحقق دوري من وجود إصدار جديد على السيرفر وتنبيه المستخدم لتحديث الصفحة
 // بدون الحاجة لمسح بيانات المتصفح يدوياً، وبدون التأثير على جلسته الحالية.
 const CURRENT_VERSION=(document.querySelector('meta[name="app-version"]')||{}).content||'0';
-let updateAvailable=false;
+let updateAvailable=false,lastCheck=0;
+// بعد «تحديث الآن» ننظف ?v= من الرابط حتى تعود الفتحات التالية سريعة من النسخة المحفوظة
+try{if(/[?&]v=\d+/.test(location.search))history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}
 async function checkForUpdate(){
-  if(updateAvailable)return;
+  if(updateAvailable||Date.now()-lastCheck<5*60*1000)return;
+  lastCheck=Date.now();
   try{
-    const url=location.pathname+'?v='+Date.now();
-    const res=await fetch(url,{cache:'no-store'});
+    // v2.3.156: نقرأ أول 2KB فقط (فيها رقم الإصدار) بدل تنزيل الصفحة كاملة مع كل رجوع للتبويب
+    const res=await fetch(location.pathname,{cache:'no-store',headers:{Range:'bytes=0-2047'}});
     if(!res.ok)return;
     const html=await res.text();
     const m=html.match(/name=["']app-version["']\s+content=["']([^"']+)["']/i);
@@ -10300,7 +10306,7 @@ window.__applyAppUpdate=function(){
   location.href=location.pathname+'?v='+Date.now();
 };
 // تحقق أول مرة بعد قليل من فتح التطبيق، ثم كل 10 دقائق، وكل ما رجع المستخدم للتبويب
-setTimeout(checkForUpdate,15000);
+setTimeout(checkForUpdate,5000);
 setInterval(checkForUpdate,10*60*1000);
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')checkForUpdate(); });
 window.addEventListener('focus',checkForUpdate);
