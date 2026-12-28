@@ -122,24 +122,18 @@ function fmtAmount(v) {
   return Number.isFinite(n) && n ? `${n.toLocaleString('en-US')} SAR` : '';
 }
 
-// v2.3.154: التنبيه يطلع كبطاقة ملونة (صورة) + النص كتعليق. لو تعذر رسم/إرسال الصورة يرجع للنص العادي.
-const { renderCard } = require('./card');
+// v2.3.155: التنبيه نص فقط بإطار دوائر ملونة فوق وتحت (🔴 طوارئ/شكاوى، 🟢 تقرير، 🔵 تذكير/حجز/دفعات).
+function frameDot(type, message) {
+  const s = String(type || '') + ' ' + String(message || '').slice(0, 120);
+  if (/emergency|complaint|طوارئ|شكوى|اقتراح/i.test(s)) return '🔴';
+  if (/visit_report|تقرير/i.test(s)) return '🟢';
+  return '🔵';
+}
 async function sendWhatsApp(message, type) {
-  try {
-    const png = renderCard(message, type);
-    if (png) {
-      const shardM = String(GREEN_API_ID_INSTANCE).slice(0, 4);
-      const form = new FormData();
-      form.append('chatId', GREEN_API_GROUP_ID);
-      form.append('caption', message);
-      form.append('file', new Blob([png], { type: 'image/png' }), 'hatem-alert.png');
-      const r = await fetch(`https://${shardM}.media.greenapi.com/waInstance${GREEN_API_ID_INSTANCE}/sendFileByUpload/${GREEN_API_TOKEN}`, { method: 'POST', body: form });
-      const b = await r.text();
-      if (r.ok) { console.log('WhatsApp card sent:', b); return; }
-      console.warn('Card send failed, falling back to text:', r.status, b);
-    }
-  } catch (e) { console.warn('Card render/send error, falling back to text:', e.message); }
-  return sendWhatsAppText(message);
+  const m = String(message || '').trim();
+  if (/^(🔴|🟢|🔵){3}/.test(m)) return sendWhatsAppText(m);
+  const line = frameDot(type, m).repeat(10);
+  return sendWhatsAppText(`${line}\n${m}\n${line}`);
 }
 
 async function sendWhatsAppText(message) {
