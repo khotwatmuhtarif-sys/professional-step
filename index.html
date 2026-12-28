@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>خطوة محترف — بوابة المتعاقدين</title>
-<meta name="app-version" content="2.3.153">
+<meta name="app-version" content="2.3.154">
 <!-- v2.2.1 User Management Fix: إصلاح فتح شاشة إدارة المستخدمين -->
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -16543,6 +16543,68 @@ console.log('✅ v2.3.110 client sites home');
   if(typeof baseRender==='function'){window.renderPanel=async function(id){const r=await baseRender.apply(this,arguments);if(role()!=='client')setTimeout(fixClientsTable,50);return r};try{renderPanel=window.renderPanel}catch(e){}}
   new MutationObserver(()=>{if(role()!=='client'&&document.getElementById('clientsTableBody'))fixClientsTable()}).observe(document.documentElement,{childList:true,subtree:true});
   console.log('✅ v2.3.152 client branches');
+})();
+</script>
+<script id="v23154-hatem-cards">
+/* v2.3.154: تنبيهات حاتم الفورية كبطاقة ملونة (صورة) عبر بوابة Apps Script:
+   أحمر = طوارئ/شكاوى، أزرق = تذكير/تحديث، أبيض = رفع تقرير. لو تعذّر، يرجع للإرسال النصي القديم. */
+(function(){
+  const base=window.notifyAdminWhatsApp; if(typeof base!=='function')return;
+  const TH={
+    red:{bg:'#B3261E',bg2:'#7F1A15',head:'#fff',label:'#B3261E',text:'#2B0F0D',badge:'#FFDAD6',bt:'#7F1A15',robot:'#fff',eye:'#B3261E',ar:'عاجل',en:'URGENT'},
+    blue:{bg:'#1A3350',bg2:'#336699',head:'#fff',label:'#336699',text:'#10233A',badge:'#D6E6F7',bt:'#1A3350',robot:'#fff',eye:'#1A3350',ar:'تذكير',en:'REMINDER'},
+    white:{bg:'#FFFFFF',bg2:'#F3F7EF',head:'#1A3350',label:'#5E8A1E',text:'#1A3350',badge:'#E8F3D6',bt:'#3F6212',robot:'#1A3350',eye:'#fff',ar:'تقرير',en:'REPORT'}};
+  const clean=s=>String(s||'').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}]/gu,'').replace(/\*/g,'').trim();
+  function parse(msg){const lines=String(msg||'').split('\n').map(clean).filter(Boolean);let tA='',tE='',br='';const rows=[];
+    for(const ln of lines){if(/\|/.test(ln)&&/فرع|Branch/i.test(ln)&&!br&&!/:/.test(ln)){br=ln;continue}
+      const ci=ln.indexOf(':');if(ci>0&&ci<40){const lab=ln.slice(0,ci).trim(),val=ln.slice(ci+1).trim();const [a,e]=lab.split(/\s*[\/|]\s*/);if(val){rows.push({ar:a||lab,en:e||'',val});continue}}
+      const [a,e]=ln.split(/\s*[\/|]\s*/);if(!tA){tA=a;tE=e||''}else if(rows.length<7)rows.push({ar:a,en:e||'',val:'',note:true})}
+    return {tA,tE,br,rows:rows.slice(0,6)}}
+  function themeFor(type,msg){const s=String(type||'')+' '+String(msg||'').slice(0,90);if(/emergency|complaint|طوارئ|شكوى|اقتراح/i.test(s))return 'red';if(/visit_report|report|تقرير/i.test(s))return 'white';return 'blue'}
+  function rr(x,c,X,Y,W,H,R){x.beginPath();x.moveTo(X+R,Y);x.arcTo(X+W,Y,X+W,Y+H,R);x.arcTo(X+W,Y+H,X,Y+H,R);x.arcTo(X,Y+H,X,Y,R);x.arcTo(X,Y,X+W,Y,R);x.closePath();if(c){x.fillStyle=c;x.fill()}}
+  function fit(x,s,w){s=String(s||'');if(x.measureText(s).width<=w)return s;while(s.length>1&&x.measureText(s+'…').width>w)s=s.slice(0,-1);return s+'…'}
+  async function render(msg,type){
+    const p=parse(msg);if(!p.tA||!p.rows.length)return null;const t=TH[themeFor(type,msg)],white=t===TH.white;
+    try{await document.fonts.load('700 20px "IBM Plex Sans Arabic"')}catch(e){}
+    const F='"IBM Plex Sans Arabic","Tajawal","Segoe UI",Tahoma,sans-serif',W=760,rowH=50,top=132+(p.br?30:0),H=top+p.rows.length*rowH+44,S=2;
+    const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const x=cv.getContext('2d');x.scale(S,S);
+    const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,t.bg);g.addColorStop(1,t.bg2);rr(x,g,0,0,W,H,28);
+    if(white){x.strokeStyle='#D5DED0';x.lineWidth=3;rr(x,null,1.5,1.5,W-3,H-3,27);x.stroke();rr(x,'#8AB53A',0,0,W,10,5)}
+    /* روبوت حاتم */
+    x.save();x.translate(26,22);x.scale(.78,.78);x.strokeStyle=t.robot;x.lineWidth=5;x.lineCap='round';x.beginPath();x.moveTo(50,8);x.lineTo(50,22);x.stroke();
+    x.fillStyle='#8AB53A';x.beginPath();x.arc(50,7,6,0,7);x.fill();rr(x,t.robot,14,22,72,58,16);rr(x,t.robot,4,40,10,22,4);rr(x,t.robot,86,40,10,22,4);
+    x.fillStyle=t.eye;[36,64].forEach(cx=>{x.beginPath();x.arc(cx,48,9,0,7);x.fill()});x.fillStyle=t.robot;[36,64].forEach(cx=>{x.beginPath();x.arc(cx,48,4,0,7);x.fill()});rr(x,t.eye,34,64,32,6,3);x.restore();
+    rr(x,t.badge,112,40,190,34,17);x.fillStyle=t.bt;x.font='700 18px '+F;x.direction='rtl';x.textAlign='right';x.fillText(t.ar,290,64);x.direction='ltr';x.textAlign='left';x.font='700 15px '+F;x.fillText(t.en,126,63);
+    x.fillStyle=t.head;x.direction='rtl';x.textAlign='right';x.font='700 31px '+F;x.fillText(fit(x,p.tA,410),W-30,52);
+    x.globalAlpha=.9;x.font='20px '+F;x.direction='ltr';x.fillText(fit(x,p.tE,420),W-30,86);x.globalAlpha=1;
+    if(p.br){x.font='700 19px '+F;x.direction='rtl';x.fillText(p.br,W-30,118)}
+    rr(x,'#fff',22,top-6,W-44,p.rows.length*rowH+22,18);if(white){x.strokeStyle='#E1E7DC';x.lineWidth=2;rr(x,null,22,top-6,W-44,p.rows.length*rowH+22,18);x.stroke()}
+    p.rows.forEach((r,i)=>{const y=top+i*rowH+34;
+      if(i){x.strokeStyle='#E6EAF0';x.lineWidth=1.5;x.beginPath();x.moveTo(46,y-34);x.lineTo(W-46,y-34);x.stroke()}
+      x.direction='rtl';x.textAlign='right';x.fillStyle=t.label;x.font='700 '+(r.note?23:20)+'px '+F;x.fillText(r.ar,W-46,y);
+      const lw=x.measureText(r.ar).width;
+      if(!r.note){x.fillStyle=t.text;x.font=(i===0?'700 ':'')+'23px '+F;x.fillText(fit(x,r.val,W-46-lw-14-180),W-46-lw-14,y)}
+      if(r.en){x.direction='ltr';x.textAlign='left';x.fillStyle=t.label;x.globalAlpha=.75;x.font='17px '+F;x.fillText(fit(x,r.en,150),46,y);x.globalAlpha=1}});
+    return cv.toDataURL('image/png').split(',')[1];
+  }
+  window.renderHatemCard=render;
+  window.notifyAdminWhatsApp=async function(message,options={}){
+    try{
+      const clean0=String((window.branchLabel?(window.branchLabel(options.city)||''):'')+String(message||'')).trim();
+      const eventKey=String(options.eventKey||'').trim(),dk=eventKey?('stepProWaSent:'+eventKey):'';
+      if(dk){try{const old=Number(localStorage.getItem(dk)||0);if(old&&(Date.now()-old)<7*864e5)return true}catch(e){}}
+      const u=firebase.auth().currentUser;
+      if(u&&window.__driveGateway){
+        const png=await render(clean0,options.type).catch(()=>null);
+        const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),25000);
+        const r=await fetch(window.__driveGateway,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({idToken:await u.getIdToken(),action:'notify',message:clean0,type:options.type||'',png:png||''}),signal:ctl.signal}).then(r=>r.json()).catch(()=>null);
+        clearTimeout(tm);
+        if(r&&r.ok){if(dk){try{localStorage.setItem(dk,String(Date.now()))}catch(e){}}return true}
+      }
+    }catch(e){console.warn('hatem card',e)}
+    return base.apply(this,arguments);
+  };
+  console.log('✅ v2.3.154 hatem cards');
 })();
 </script>
 </body>

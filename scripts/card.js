@@ -24,10 +24,10 @@ function parseMessage(message) {
     const ci = ln.indexOf(':');
     if (ci > 0 && ci < 40) {
       const lab = ln.slice(0, ci).trim(), val = ln.slice(ci + 1).trim();
-      const [ar, en] = lab.split(/\s*\/\s*/);
+      const [ar, en] = lab.split(/\s*[\/|]\s*/);
       if (val) { rows.push({ ar: ar || lab, en: en || '', val }); continue; }
     }
-    const [ar, en] = ln.split(/\s*\/\s*/);
+    const [ar, en] = ln.split(/\s*[\/|]\s*/);
     if (!titleAr) { titleAr = ar; titleEn = en || ''; }
     else if (rows.length < 7) rows.push({ ar, en: en || '', val: '', note: true });
   }
